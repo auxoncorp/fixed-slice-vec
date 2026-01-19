@@ -332,6 +332,38 @@ impl<'a, T: Sized> FixedSliceVec<'a, T> {
         }
     }
 
+    /// Attempt to extend by a slice by copying all values.
+    pub fn try_extend_from_slice(&mut self, s: &[T]) -> Result<(), StorageError<()>>
+    where
+        T: Copy,
+    {
+        if s.is_empty() {
+            return Ok(());
+        }
+        if s.len() > self.storage.len() - self.len {
+            return Err(StorageError(()));
+        }
+        unsafe {
+            self.storage[self.len..]
+                .as_mut_ptr()
+                .copy_from_nonoverlapping(s.as_ptr() as *const MaybeUninit<T>, s.len());
+        }
+        self.len += s.len();
+        Ok(())
+    }
+
+    /// Extend from a slice by copying all values.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `self.len() + s.len() > self.capacity()`.
+    pub fn extend_from_slice(&mut self, s: &[T])
+    where
+        T: Copy,
+    {
+        self.try_extend_from_slice(s).unwrap();
+    }
+
     /// Remove the last item from the FixedSliceVec.
     #[inline]
     pub fn pop(&mut self) -> Option<T> {
@@ -894,6 +926,9 @@ mod tests {
         assert_eq!(Some(8), out_iter.next());
         assert_eq!(None, out_iter.next());
         assert_eq!(&expected[0..2], &fsv[..]);
+        fsv.clear();
+        assert!(fsv.try_extend_from_slice(&expected).is_err());
+        assert!(fsv.is_empty());
     }
     #[test]
     fn extend_with_exactly_enough_room() {
@@ -901,6 +936,9 @@ mod tests {
         let mut storage = uninit_storage();
         let mut fsv = FixedSliceVec::from_uninit_bytes(&mut storage[..]);
         fsv.extend(expected.iter().copied());
+        assert_eq!(&expected[..], &fsv[..]);
+        fsv.clear();
+        fsv.extend_from_slice(&expected);
         assert_eq!(&expected[..], &fsv[..]);
     }
 
@@ -910,6 +948,9 @@ mod tests {
         let mut storage: [MaybeUninit<u8>; 100] = unsafe { MaybeUninit::uninit().assume_init() };
         let mut fsv = FixedSliceVec::from_uninit_bytes(&mut storage[..]);
         fsv.extend(expected.iter().copied());
+        assert_eq!(&expected[..], &fsv[..]);
+        fsv.clear();
+        fsv.extend_from_slice(&expected);
         assert_eq!(&expected[..], &fsv[..]);
     }
 
